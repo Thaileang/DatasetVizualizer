@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dataset Visualizer</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <!-- ================= GALLERY VIEW ================= -->
+  <div id="gallery-view" class="view">
+    <header class="gallery-header">
+      <div class="gallery-header-left">
+        <div class="brand">
+          <span class="brand-dot"></span>
+          <span>Dataset Visualizer</span>
+        </div>
+        <select id="dataset-select" class="select-input" title="Select dataset"></select>
+        <div id="dataset-stats" class="stats-row"></div>
+      </div>
+      <div class="gallery-header-right">
+        <label class="toggle-chip" title="Show bounding boxes on thumbnails">
+          <input type="checkbox" id="gallery-show-boxes" checked />
+          <span>Show Boxes</span>
+        </label>
+        <button id="refresh-btn" class="icon-btn" title="Refresh datasets from disk">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 12a9 9 0 1 1-2.64-6.36L21 8" />
+            <path d="M21 3v5h-5" />
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <div id="warnings-banner" class="warnings-banner hidden"></div>
+
+    <div class="gallery-toolbar">
+      <div id="split-tabs" class="split-tabs"></div>
+      <div class="toolbar-filters">
+        <select id="tag-filter" class="select-input compact" title="Filter by tag">
+          <option value="">All Tags</option>
+        </select>
+        <input
+          type="search"
+          id="search-input"
+          class="text-input"
+          placeholder="Search filename..."
+          autocomplete="off"
+        />
+      </div>
+    </div>
+
+    <div id="class-filter-bar" class="class-filter-bar"></div>
+
+    <main id="gallery-grid" class="gallery-grid"></main>
+
+    <div id="gallery-pagination" class="gallery-pagination hidden">
+      <button id="load-more-btn" class="btn secondary">Load more</button>
+      <span id="gallery-count-label" class="muted"></span>
+    </div>
+  </div>
+
+  <!-- ================= ANNOTATOR / DETAIL VIEW ================= -->
+  <div id="annotator-view" class="view hidden">
+    <header class="annotator-topbar">
+      <div class="topbar-left">
+        <button id="back-to-gallery-btn" class="icon-btn" title="Back to gallery (Esc)">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M19 12H5M12 19l-7-7 7-7" />
+          </svg>
+        </button>
+        <span id="detail-filename" class="filename-label"></span>
+        <button id="copy-filename-btn" class="icon-btn small" title="Copy filename">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="9" y="9" width="13" height="13" rx="2" />
+            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+          </svg>
+        </button>
+        <span id="detail-split-badge" class="split-badge"></span>
+        <div class="nav-group">
+          <button id="prev-img-btn" class="icon-btn small" title="Previous image ([ or Left)">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M15 18l-6-6 6-6" />
+            </svg>
+          </button>
+          <span id="nav-counter" class="nav-counter">0 / 0</span>
+          <button id="next-img-btn" class="icon-btn small" title="Next image (] or Right)">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M9 18l6-6-6-6" />
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="topbar-center">
+        <div class="tool-group" role="group" aria-label="Canvas tools">
+          <button id="tool-select-btn" class="tool-btn active" data-tool="select" title="Select / Move / Resize (V)">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M4 4l7.07 17 2.51-7.39L21 11.07z" />
+            </svg>
+            <span>Select</span>
+          </button>
+          <button id="tool-draw-btn" class="tool-btn" data-tool="draw" title="Draw bounding box (B)">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="4" y="4" width="16" height="16" rx="1" stroke-dasharray="3 2" />
+              <path d="M12 8v8M8 12h8" />
+            </svg>
+            <span>Draw</span>
+          </button>
+          <button id="tool-pan-btn" class="tool-btn" data-tool="pan" title="Pan canvas (H or hold Space)">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M18 11V6a2 2 0 0 0-4 0v4M14 10V4a2 2 0 0 0-4 0v6M10 10.5V6a2 2 0 0 0-4 0v8l-1.5-1.5a2 2 0 0 0-2.83 2.83L7 21h9a5 5 0 0 0 5-5v-4a2 2 0 0 0-3-1z" />
+            </svg>
+            <span>Pan</span>
+          </button>
+        </div>
+        <div class="divider-v"></div>
+        <button id="undo-btn" class="icon-btn small" title="Undo (Ctrl+Z)" disabled>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M3 7v6h6" />
+            <path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13" />
+          </svg>
+        </button>
+        <button id="redo-btn" class="icon-btn small" title="Redo (Ctrl+Y)" disabled>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 7v6h-6" />
+            <path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3L21 13" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="topbar-right">
+        <button id="save-btn" class="btn primary save-btn" title="Save annotations to YOLO .txt (Ctrl+S)">
+          <span class="save-dot hidden"></span>
+          <span id="save-btn-text">SAVED</span>
+        </button>
+        <button id="toggle-boxes-btn" class="icon-btn" title="Toggle annotation visibility (E)">
+          <svg id="eye-open-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+            <circle cx="12" cy="12" r="3" />
+          </svg>
+        </button>
+        <button id="download-label-btn" class="icon-btn" title="Download YOLO .txt file">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+            <polyline points="7 10 12 15 17 10" />
+            <line x1="12" y1="15" x2="12" y2="3" />
+          </svg>
+        </button>
+        <button id="shortcuts-btn" class="icon-btn" title="Keyboard shortcuts (?)">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="10" />
+            <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
+            <line x1="12" y1="17" x2="12.01" y2="17" />
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="annotator-body">
+      <!-- Left Icon Rail -->
+      <aside class="icon-rail">
+        <button class="rail-item active" data-panel="labels">
+          <span class="rail-icon">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" />
+              <line x1="7" y1="7" x2="7.01" y2="7" />
+            </svg>
+          </span>
+          <span>Labels</span>
+        </button>
+        <button class="rail-item" data-panel="attributes">
+          <span class="rail-icon">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <line x1="8" y1="6" x2="21" y2="6" />
+              <line x1="8" y1="12" x2="21" y2="12" />
+              <line x1="8" y1="18" x2="21" y2="18" />
+              <line x1="3" y1="6" x2="3.01" y2="6" />
+              <line x1="3" y1="12" x2="3.01" y2="12" />
+              <line x1="3" y1="18" x2="3.01" y2="18" />
+            </svg>
+          </span>
+          <span>Attributes</span>
+        </button>
+        <button class="rail-item" data-panel="raw">
+          <span class="rail-icon">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <polyline points="16 18 22 12 16 6" />
+              <polyline points="8 6 2 12 8 18" />
+            </svg>
+          </span>
+          <span>Raw Data</span>
+        </button>
+      </aside>
+
+      <!-- Left Sidebar -->
+      <aside class="sidebar">
+        <!-- LABELS PANEL -->
+        <section id="panel-labels" class="sidebar-panel">
+          <div class="sidebar-scroll">
+            <div class="panel-header">
+              <div class="panel-title-row">
+                <h2>Annotations</h2>
+                <span id="annotations-count" class="count-pill">0</span>
+              </div>
+              <div id="dataset-subtitle" class="panel-subtitle"></div>
+            </div>
+
+            <div class="subtabs">
+              <button class="subtab active" data-subtab="classes">Classes</button>
+              <button class="subtab" data-subtab="layers">Layers</button>
+            </div>
+
+            <div id="subtab-classes" class="subtab-content">
+              <div class="draw-class-bar">
+                <span class="draw-class-label">Draw Class:</span>
+                <select id="active-class-select" class="select-input compact full"></select>
+              </div>
+              <div id="present-classes-list" class="class-list"></div>
+              <div id="unused-classes-card" class="unused-card hidden">
+                <div class="unused-title">Unused Classes</div>
+                <div id="unused-classes-list" class="unused-list"></div>
+              </div>
+            </div>
+
+            <div id="subtab-layers" class="subtab-content hidden">
+              <div id="layers-list" class="layers-list"></div>
+            </div>
+          </div>
+
+          <div class="tags-section">
+            <div class="tags-header">Tags</div>
+            <div id="tags-empty" class="tags-empty">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" />
+                <line x1="7" y1="7" x2="7.01" y2="7" />
+              </svg>
+              <div class="tags-empty-title">No Tags Applied</div>
+              <div class="tags-empty-sub">Type below and press Enter to tag this image.</div>
+            </div>
+            <div id="tags-list" class="tags-list"></div>
+            <div class="tag-input-row">
+              <input
+                type="text"
+                id="tag-input"
+                class="text-input compact"
+                list="tag-suggestions"
+                placeholder="Add tag (e.g. needs-fix)..."
+                autocomplete="off"
+              />
+              <datalist id="tag-suggestions"></datalist>
+              <button id="add-tag-btn" class="btn secondary compact">Add</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- ATTRIBUTES PANEL -->
+        <section id="panel-attributes" class="sidebar-panel hidden">
+          <div class="sidebar-scroll">
+            <div class="panel-header">
+              <h2>Attributes</h2>
+            </div>
+            <div id="attributes-content" class="attributes-content"></div>
+          </div>
+        </section>
+
+        <!-- RAW DATA PANEL -->
+        <section id="panel-raw" class="sidebar-panel hidden">
+          <div class="sidebar-scroll">
+            <div class="panel-header raw-header">
+              <h2>Raw Data</h2>
+              <button id="copy-raw-btn" class="btn secondary compact">Copy .txt</button>
+            </div>
+            <div class="raw-block-label">YOLO Label (.txt)</div>
+            <pre id="raw-yolo-pre" class="raw-code"></pre>
+            <div class="raw-block-label">Structured JSON</div>
+            <pre id="raw-json-pre" class="raw-code"></pre>
+          </div>
+        </section>
+      </aside>
+
+      <!-- Main Canvas Stage -->
+      <section id="canvas-stage" class="canvas-stage">
+        <canvas id="annotator-canvas"></canvas>
+
+        <!-- Bottom-left Zoom Pill -->
+        <div class="zoom-pill">
+          <button id="zoom-out-btn" class="zoom-btn" title="Zoom out (-)">−</button>
+          <span id="zoom-pct" class="zoom-pct">100%</span>
+          <button id="zoom-fit-btn" class="zoom-btn" title="Fit to screen (F)">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />
+            </svg>
+          </button>
+          <button id="zoom-in-btn" class="zoom-btn" title="Zoom in (+)">+</button>
+          <button id="zoom-reset-btn" class="zoom-reset-btn" title="Reset view (0)">RESET</button>
+        </div>
+
+        <!-- Bottom-right Selection / Mode Pill -->
+        <div id="canvas-status-pill" class="status-pill"></div>
+      </section>
+    </div>
+  </div>
+
+  <!-- Keyboard Shortcuts Modal -->
+  <div id="shortcuts-modal" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Keyboard Shortcuts</h3>
+        <button id="close-shortcuts-btn" class="icon-btn small">&times;</button>
+      </div>
+      <div class="shortcuts-grid">
+        <div><kbd>V</kbd> Select / Edit mode</div>
+        <div><kbd>B</kbd> Draw new box mode</div>
+        <div><kbd>H</kbd> or <kbd>Space</kbd>+drag Pan</div>
+        <div><kbd>1</kbd>–<kbd>9</kbd> Set active / selected class</div>
+        <div><kbd>Del</kbd> / <kbd>Backspace</kbd> Delete selected box</div>
+        <div><kbd>Ctrl+Z</kbd> / <kbd>Ctrl+Y</kbd> Undo / Redo</div>
+        <div><kbd>Ctrl+S</kbd> Save to YOLO .txt</div>
+        <div><kbd>E</kbd> Show / hide all boxes</div>
+        <div><kbd>←</kbd> / <kbd>→</kbd> or <kbd>[</kbd> / <kbd>]</kbd> Prev / Next image</div>
+        <div><kbd>+</kbd> / <kbd>-</kbd> / <kbd>0</kbd> / <kbd>F</kbd> Zoom &amp; Fit</div>
+        <div><kbd>Esc</kbd> Deselect box / back to gallery</div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script type="module" src="/static/app.js"></script>
+</body>
+</html>

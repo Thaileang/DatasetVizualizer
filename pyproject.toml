@@ -1,0 +1,29 @@
+[project]
+name = "dataset-visualizer"
+version = "0.1.0"
+description = "Local Roboflow-style YOLO dataset visualizer and bounding-box editor"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115.0",
+    "pillow>=11.0.0",
+    "pyyaml>=6.0.2",
+    "uvicorn>=0.34.0",
+]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.28.0",
+    "pytest>=8.3.0",
+    "ruff>=0.9.0",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
