@@ -3,8 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Dataset Visualizer</title>
+  <title>Hangil HC Dataset Labeling</title>
   <link rel="stylesheet" href="/static/styles.css" />
+  <link rel="stylesheet" href="/static/ai_labeler.css" />
+  <link rel="stylesheet" href="/static/image_delete.css" />
 </head>
 <body>
   <!-- ================= GALLERY VIEW ================= -->
@@ -13,7 +15,7 @@
       <div class="gallery-header-left">
         <div class="brand">
           <span class="brand-dot"></span>
-          <span>Dataset Visualizer</span>
+          <span>Hangil HC Dataset Labeling</span>
         </div>
         <select id="dataset-select" class="select-input" title="Select dataset"></select>
         <div id="dataset-stats" class="stats-row"></div>
@@ -29,6 +31,19 @@
             <path d="M21 3v5h-5" />
           </svg>
         </button>
+        <button class="ai-btn js-open-ai-label" title="Auto-label a dataset with Magnitude AI">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2L12 3z" />
+          </svg>
+          <span>AI Label</span>
+        </button>
+        <button class="icon-btn settings-btn js-open-settings" title="Magnitude Settings">
+          <span class="conn-dot js-conn-dot"></span>
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+          </svg>
+        </button>
       </div>
     </header>
 
@@ -37,6 +52,9 @@
     <div class="gallery-toolbar">
       <div id="split-tabs" class="split-tabs"></div>
       <div class="toolbar-filters">
+        <button id="gallery-select-btn" class="btn secondary compact" title="Select multiple images to delete">
+          Select
+        </button>
         <select id="tag-filter" class="select-input compact" title="Filter by tag">
           <option value="">All Tags</option>
         </select>
@@ -51,6 +69,16 @@
     </div>
 
     <div id="class-filter-bar" class="class-filter-bar"></div>
+
+    <div id="gallery-bulk-bar" class="bulk-bar hidden">
+      <strong id="bulk-selected-count">0 selected</strong>
+      <div class="bulk-actions">
+        <button id="bulk-select-all-btn" class="btn secondary compact">Select Loaded</button>
+        <button id="bulk-clear-btn" class="btn secondary compact">Clear</button>
+        <button id="bulk-delete-btn" class="btn danger compact" disabled>Delete Selected</button>
+        <button id="bulk-done-btn" class="btn secondary compact">Done</button>
+      </div>
+    </div>
 
     <main id="gallery-grid" class="gallery-grid"></main>
 
@@ -130,6 +158,10 @@
       </div>
 
       <div class="topbar-right">
+        <label class="toggle-chip" title="Automatically save bounding-box edits to YOLO .txt">
+          <input id="autosave-toggle" type="checkbox" checked />
+          <span>Auto-save</span>
+        </label>
         <button id="save-btn" class="btn primary save-btn" title="Save annotations to YOLO .txt (Ctrl+S)">
           <span class="save-dot hidden"></span>
           <span id="save-btn-text">SAVED</span>
@@ -147,11 +179,26 @@
             <line x1="12" y1="15" x2="12" y2="3" />
           </svg>
         </button>
+        <button id="delete-image-btn" class="icon-btn danger-icon" title="Delete image and YOLO label (.txt)">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polyline points="3 6 5 6 21 6" />
+            <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+            <path d="M10 11v6M14 11v6" />
+            <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
+          </svg>
+        </button>
         <button id="shortcuts-btn" class="icon-btn" title="Keyboard shortcuts (?)">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <circle cx="12" cy="12" r="10" />
             <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
             <line x1="12" y1="17" x2="12.01" y2="17" />
+          </svg>
+        </button>
+        <button class="icon-btn settings-btn js-open-settings" title="Magnitude Settings">
+          <span class="conn-dot js-conn-dot"></span>
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
           </svg>
         </button>
       </div>
@@ -321,6 +368,120 @@
         <div><kbd>←</kbd> / <kbd>→</kbd> or <kbd>[</kbd> / <kbd>]</kbd> Prev / Next image</div>
         <div><kbd>+</kbd> / <kbd>-</kbd> / <kbd>0</kbd> / <kbd>F</kbd> Zoom &amp; Fit</div>
         <div><kbd>Esc</kbd> Deselect box / back to gallery</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Magnitude Settings Modal -->
+  <div id="magnitude-settings-modal" class="modal hidden">
+    <div class="modal-card wide">
+      <div class="modal-header">
+        <h3>Magnitude AI Settings</h3>
+        <button id="close-settings-btn" class="icon-btn small">&times;</button>
+      </div>
+      <div class="form-stack">
+        <div class="form-field">
+          <label for="magnitude-url-input">Magnitude API Base URL</label>
+          <div class="form-inline">
+            <input id="magnitude-url-input" class="text-input" type="text" placeholder="http://127.0.0.1:10100/inference/v1" />
+            <button id="magnitude-connect-btn" class="btn secondary">Connect</button>
+          </div>
+          <span class="field-hint">Local Magnitude uses <code>http://127.0.0.1:10100/inference/v1</code> (no key needed on localhost).</span>
+        </div>
+        <div class="form-field">
+          <label for="magnitude-key-input">API Key (Optional)</label>
+          <input id="magnitude-key-input" class="text-input" type="password" placeholder="Optional — only for remote servers" autocomplete="off" />
+        </div>
+        <div id="magnitude-status-banner" class="status-banner">Not connected.</div>
+        <div class="form-row">
+          <div class="form-field">
+            <label for="magnitude-model-select">Vision Model</label>
+            <select id="magnitude-model-select" class="select-input"></select>
+          </div>
+          <div class="form-field">
+            <label for="magnitude-reasoning-select">Reasoning Effort</label>
+            <select id="magnitude-reasoning-select" class="select-input">
+              <option value="none">none (Fastest)</option>
+              <option value="low">low</option>
+              <option value="medium">medium</option>
+              <option value="high">high</option>
+            </select>
+          </div>
+        </div>
+        <div class="modal-actions">
+          <button id="save-settings-btn" class="btn primary">Save Connection</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- AI Auto-Label Modal -->
+  <div id="ai-label-modal" class="modal hidden">
+    <div class="modal-card wide">
+      <div class="modal-header">
+        <h3>AI Auto-Labeler (Magnitude)</h3>
+        <button id="close-ai-label-btn" class="icon-btn small">&times;</button>
+      </div>
+      <div class="form-stack">
+        <div id="ai-conn-banner" class="status-banner">No model connected.</div>
+        <div class="form-row">
+          <div class="form-field">
+            <label for="ai-dataset-select">Source Dataset</label>
+            <select id="ai-dataset-select" class="select-input"></select>
+          </div>
+          <div class="form-field">
+            <label for="ai-split-select">Split</label>
+            <select id="ai-split-select" class="select-input">
+              <option value="all">All splits</option>
+              <option value="train">train</option>
+              <option value="valid">valid</option>
+              <option value="test">test</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-field">
+            <label for="ai-output-input">Output Dataset Name</label>
+            <input id="ai-output-input" class="text-input" type="text" placeholder="my_dataset_ai" />
+          </div>
+          <div class="form-field">
+            <label for="ai-max-images-input">Max Images (0 = all)</label>
+            <input id="ai-max-images-input" class="text-input" type="number" min="0" value="0" />
+          </div>
+        </div>
+        <span id="ai-output-preview" class="field-hint"></span>
+        <label class="toggle-chip" title="Resume an interrupted run by skipping images that already have a .txt label in the output folder">
+          <input type="checkbox" id="ai-skip-existing" checked />
+          <span>Skip already labeled (Resume)</span>
+        </label>
+        <div class="form-field">
+          <div class="label-row">
+            <label id="ai-classes-label">Target YOLO Classes</label>
+            <div class="mini-actions">
+              <button type="button" id="ai-classes-all-btn" class="link-btn">All</button>
+              <button type="button" id="ai-classes-none-btn" class="link-btn">None</button>
+            </div>
+          </div>
+          <div id="ai-classes-list" class="class-pills"></div>
+        </div>
+        <div id="ai-progress-box" class="progress-box hidden">
+          <div class="progress-meta">
+            <strong id="ai-progress-status">Status: RUNNING</strong>
+            <span id="ai-progress-count">0 / 0</span>
+          </div>
+          <div class="progress-track"><div id="ai-progress-fill" class="progress-fill"></div></div>
+          <div class="progress-meta">
+            <span id="ai-progress-current"></span>
+            <span id="ai-progress-boxes"></span>
+          </div>
+          <pre id="ai-error-log" class="error-log hidden"></pre>
+        </div>
+        <div class="modal-actions">
+          <button id="ai-open-settings-btn" class="btn secondary">Configure Magnitude</button>
+          <button id="ai-cancel-btn" class="btn secondary hidden">Cancel</button>
+          <button id="ai-open-result-btn" class="btn secondary hidden">Open Annotated Dataset</button>
+          <button id="ai-start-btn" class="btn primary">Start AI Labeling</button>
+        </div>
       </div>
     </div>
   </div>

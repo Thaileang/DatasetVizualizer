@@ -1,0 +1,80 @@
+/* Image Delete & Multi-Select Bar */
+.btn.danger {
+  background: #dc2626;
+  color: #fff;
+  border-color: #dc2626;
+}
+
+.btn.danger:hover:not(:disabled) {
+  background: #b91c1c;
+}
+
+.btn.danger:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.icon-btn.danger-icon:hover:not(:disabled) {
+  background: #fef2f2;
+  color: #dc2626;
+}
+
+.bulk-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 20px;
+  background: #fef2f2;
+  border-bottom: 1px solid #fecaca;
+  font-size: 12.5px;
+  color: #991b1b;
+  flex-shrink: 0;
+}
+
+.bulk-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.thumb-wrap {
+  position: relative;
+}
+
+.card-select-badge {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid var(--border-strong);
+  opacity: 0;
+  transition: opacity 0.12s;
+  cursor: pointer;
+}
+
+.gallery-card:hover .card-select-badge,
+.gallery-grid.select-mode .card-select-badge,
+.gallery-card.selected-card .card-select-badge {
+  opacity: 1;
+}
+
+.card-select-cb {
+  margin: 0;
+  width: 14px;
+  height: 14px;
+  accent-color: #dc2626;
+  cursor: pointer;
+}
+
+.gallery-card.selected-card {
+  outline: 2px solid #dc2626;
+  outline-offset: -1px;
+}

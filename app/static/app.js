@@ -1,3 +1,7 @@
+import { initAiLabeler } from "./ai_labeler.js";
+import { createAutoSaveController } from "./autosave.js";
+import { initImageDelete } from "./image_delete.js";
+
 const CLASS_PALETTE = [
   "#8b5cf6", // Roboflow purple
   "#10b981", // Mint / teal
@@ -85,6 +89,7 @@ const els = {
   toolBtns: Array.from(document.querySelectorAll(".tool-btn")),
   undoBtn: document.getElementById("undo-btn"),
   redoBtn: document.getElementById("redo-btn"),
+  autosaveToggle: document.getElementById("autosave-toggle"),
   saveBtn: document.getElementById("save-btn"),
   saveBtnText: document.getElementById("save-btn-text"),
   saveDot: document.querySelector(".save-dot"),
@@ -305,11 +310,9 @@ function renderTagFilter(availableTags) {
       .join("");
 }
 
-async function loadGallery(append = false) {
+async function loadGallery(append = false, { renderGrid = true } = {}) {
   if (!state.currentDatasetId) return;
-  if (!append) {
-    state.gallery.offset = 0;
-  }
+  state.gallery.offset = append ? state.gallery.items.length : 0;
 
   const params = new URLSearchParams({
     offset: String(state.gallery.offset),
@@ -340,11 +343,15 @@ async function loadGallery(append = false) {
 
   state.gallery.total = data.total;
   if (append) {
-    state.gallery.items = [...state.gallery.items, ...data.items];
+    const existing = new Set(state.gallery.items.map((it) => `${it.split}\0${it.filename}`));
+    const fresh = data.items.filter((it) => !existing.has(`${it.split}\0${it.filename}`));
+    state.gallery.items = [...state.gallery.items, ...fresh];
   } else {
     state.gallery.items = data.items;
   }
-  renderGalleryGrid();
+  if (renderGrid) {
+    renderGalleryGrid();
+  }
 }
 
 function renderGalleryGrid() {
@@ -362,7 +369,7 @@ function renderGalleryGrid() {
     const card = document.createElement("div");
     card.className = "gallery-card";
 
-    const thumbUrl = `/api/datasets/${enc(state.currentDatasetId)}/splits/${enc(item.split)}/images/${enc(item.filename)}/thumb?w=360`;
+    const thumbUrl = `/api/datasets/${enc(state.currentDatasetId)}/splits/${enc(item.split)}/images/${enc(item.filename)}/thumb?w=480`;
     const svgRects = state.gallery.showBoxes
       ? item.boxes
           .map((b) => {
@@ -394,7 +401,14 @@ function renderGalleryGrid() {
       </div>
     `;
 
-    card.addEventListener("click", () => openAnnotatorAt(index));
+    imageDelete.attachCardSelection(card, item, index);
+    card.addEventListener("click", (e) => {
+      if (imageDelete.isSelectMode()) {
+        imageDelete.toggleItemAt(index, e.shiftKey);
+        return;
+      }
+      openAnnotatorAt(index);
+    });
     frag.appendChild(card);
   });
 
@@ -409,71 +423,113 @@ function renderGalleryGrid() {
 }
 
 /* ================= ANNOTATOR LIFECYCLE ================= */
+const autoSave = createAutoSaveController({
+  delayMs: 600,
+  isDirty: () => state.annotator.active && state.annotator.dirty,
+  performSave: (options) => saveAnnotations(options),
+  onStateChange: () => updateSaveButton(),
+});
+if (els.autosaveToggle) {
+  els.autosaveToggle.checked = autoSave.enabled;
+}
+
 function confirmDiscardIfDirty() {
   if (!state.annotator.dirty) return true;
   return window.confirm("You have unsaved bounding-box edits. Discard them and continue?");
 }
 
-async function openAnnotatorAt(index) {
-  if (index < 0 || index >= state.gallery.items.length) return;
-  if (state.annotator.active && !confirmDiscardIfDirty()) return;
-
-  const item = state.gallery.items[index];
-  const meta = await apiJson(
-    `/api/datasets/${enc(state.currentDatasetId)}/splits/${enc(item.split)}/images/${enc(item.filename)}/meta`
-  );
-
-  const ann = state.annotator;
-  ann.active = true;
-  ann.currentIndex = index;
-  ann.meta = meta;
-  ann.boxes = cloneBoxes(meta.boxes);
-  ann.savedSnapshot = JSON.stringify(ann.boxes);
-  ann.dirty = false;
-  ann.selectedIndex = -1;
-  ann.hoveredIndex = -1;
-  ann.hiddenClasses.clear();
-  ann.hiddenBoxIndices.clear();
-  ann.undoStack = [];
-  ann.redoStack = [];
-  ann.interaction = null;
-
-  if (meta.classes.length && !meta.classes.some((c) => c.id === ann.activeClassId)) {
-    ann.activeClassId = meta.classes[0].id;
+async function ensureSavedOrConfirmDiscard() {
+  if (!state.annotator.dirty && !autoSave.saving) return true;
+  if (autoSave.enabled) {
+    const saved = await autoSave.flush();
+    if (saved) return true;
   }
-
-  els.galleryView.classList.add("hidden");
-  els.annotatorView.classList.remove("hidden");
-
-  // Header metadata
-  els.detailFilename.textContent = meta.filename;
-  els.detailSplitBadge.textContent = meta.split;
-  els.detailSplitBadge.className = `split-badge ${meta.split}`;
-  els.navCounter.textContent = `${index + 1} / ${state.gallery.items.length}`;
-  els.prevImgBtn.disabled = index <= 0;
-  els.nextImgBtn.disabled = index >= state.gallery.items.length - 1;
-  els.datasetSubtitle.textContent = `Dataset: ${meta.dataset_id}`;
-
-  populateActiveClassSelect();
-  updateUndoRedoButtons();
-  updateSaveButton();
-  renderSidebarPanels();
-
-  // Load full-resolution image
-  const imgUrl = `/api/datasets/${enc(meta.dataset_id)}/splits/${enc(meta.split)}/images/${enc(meta.filename)}/file`;
-  const img = new Image();
-  img.onload = () => {
-    ann.image = img;
-    resizeCanvas();
-    fitImageToCanvas();
-    renderCanvas();
-  };
-  img.onerror = () => showToast("Failed to load image file.");
-  img.src = imgUrl;
+  return confirmDiscardIfDirty();
 }
 
-function closeAnnotator() {
-  if (!confirmDiscardIfDirty()) return;
+let isOpeningImage = false;
+
+async function openAnnotatorAt(index) {
+  if (index < 0 || isOpeningImage) return;
+  if (index >= state.gallery.items.length && state.gallery.items.length >= state.gallery.total) {
+    return;
+  }
+  isOpeningImage = true;
+  try {
+    if (state.annotator.active && !(await ensureSavedOrConfirmDiscard())) return;
+    autoSave.cancelPending();
+
+    while (index >= state.gallery.items.length && state.gallery.items.length < state.gallery.total) {
+      const prevLen = state.gallery.items.length;
+      await loadGallery(true, { renderGrid: !state.annotator.active });
+      if (state.gallery.items.length <= prevLen) break;
+    }
+    if (index >= state.gallery.items.length) {
+      els.nextImgBtn.disabled = true;
+      return;
+    }
+
+    const item = state.gallery.items[index];
+    const meta = await apiJson(
+      `/api/datasets/${enc(state.currentDatasetId)}/splits/${enc(item.split)}/images/${enc(item.filename)}/meta`
+    );
+
+    const ann = state.annotator;
+    ann.active = true;
+    ann.currentIndex = index;
+    ann.meta = meta;
+    ann.boxes = cloneBoxes(meta.boxes);
+    ann.savedSnapshot = JSON.stringify(ann.boxes);
+    ann.dirty = false;
+    ann.selectedIndex = -1;
+    ann.hoveredIndex = -1;
+    ann.hiddenClasses.clear();
+    ann.hiddenBoxIndices.clear();
+    ann.undoStack = [];
+    ann.redoStack = [];
+    ann.interaction = null;
+
+    if (meta.classes.length && !meta.classes.some((c) => c.id === ann.activeClassId)) {
+      ann.activeClassId = meta.classes[0].id;
+    }
+
+    els.galleryView.classList.add("hidden");
+    els.annotatorView.classList.remove("hidden");
+
+    // Header metadata
+    const totalCount = Math.max(state.gallery.total, state.gallery.items.length);
+    els.detailFilename.textContent = meta.filename;
+    els.detailSplitBadge.textContent = meta.split;
+    els.detailSplitBadge.className = `split-badge ${meta.split}`;
+    els.navCounter.textContent = `${index + 1} / ${totalCount}`;
+    els.prevImgBtn.disabled = index <= 0;
+    els.nextImgBtn.disabled = index >= totalCount - 1;
+    els.datasetSubtitle.textContent = `Dataset: ${meta.dataset_id}`;
+
+    populateActiveClassSelect();
+    updateUndoRedoButtons();
+    updateSaveButton();
+    renderSidebarPanels();
+
+    // Load full-resolution image
+    const imgUrl = `/api/datasets/${enc(meta.dataset_id)}/splits/${enc(meta.split)}/images/${enc(meta.filename)}/file`;
+    const img = new Image();
+    img.onload = () => {
+      ann.image = img;
+      resizeCanvas();
+      fitImageToCanvas();
+      renderCanvas();
+    };
+    img.onerror = () => showToast("Failed to load image file.");
+    img.src = imgUrl;
+  } finally {
+    isOpeningImage = false;
+  }
+}
+
+async function closeAnnotator() {
+  if (!(await ensureSavedOrConfirmDiscard())) return;
+  autoSave.cancelPending();
   state.annotator.active = false;
   els.annotatorView.classList.add("hidden");
   els.galleryView.classList.remove("hidden");
@@ -496,6 +552,7 @@ function markDirtyAndRefresh() {
   updateUndoRedoButtons();
   renderSidebarPanels();
   renderCanvas();
+  autoSave.schedule();
 }
 
 function undo() {
@@ -522,43 +579,69 @@ function updateUndoRedoButtons() {
 }
 
 function updateSaveButton() {
+  const saving = autoSave.saving;
   const dirty = state.annotator.dirty;
-  els.saveBtn.classList.toggle("clean", !dirty);
-  els.saveDot.classList.toggle("hidden", !dirty);
-  els.saveBtnText.textContent = dirty ? "SAVE" : "SAVED";
+  els.saveBtn.classList.toggle("clean", !dirty && !saving);
+  els.saveDot.classList.toggle("hidden", !dirty || saving);
+  els.saveBtnText.textContent = saving ? "SAVING..." : dirty ? "SAVE" : "SAVED";
 }
 
-async function saveAnnotations() {
+async function saveAnnotations({ silent = false } = {}) {
   const ann = state.annotator;
-  if (!ann.meta) return;
+  if (!ann.meta) return true;
+
+  const targetDatasetId = ann.meta.dataset_id;
+  const targetSplit = ann.meta.split;
+  const targetFilename = ann.meta.filename;
+  const payloadBoxes = cloneBoxes(ann.boxes);
+  const sentSnapshot = JSON.stringify(payloadBoxes);
+
   try {
     const resp = await apiJson(
-      `/api/datasets/${enc(ann.meta.dataset_id)}/splits/${enc(ann.meta.split)}/images/${enc(ann.meta.filename)}/annotations`,
+      `/api/datasets/${enc(targetDatasetId)}/splits/${enc(targetSplit)}/images/${enc(targetFilename)}/annotations`,
       {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ boxes: ann.boxes }),
+        body: JSON.stringify({ boxes: payloadBoxes }),
       }
     );
-    ann.boxes = cloneBoxes(resp.boxes);
-    ann.meta.raw_label = resp.raw_label;
-    ann.meta.label_exists = true;
-    ann.savedSnapshot = JSON.stringify(ann.boxes);
-    ann.dirty = false;
 
-    // Keep gallery cache in sync
-    const gItem = state.gallery.items[ann.currentIndex];
+    const gItem = state.gallery.items.find(
+      (item) => item.split === targetSplit && item.filename === targetFilename
+    );
     if (gItem) {
       gItem.boxes = cloneBoxes(resp.boxes);
       gItem.box_count = resp.boxes.length;
     }
 
-    updateSaveButton();
-    renderSidebarPanels();
-    renderCanvas();
-    showToast(`Saved ${resp.box_count} ${resp.box_count === 1 ? "box" : "boxes"} to .txt`);
+    const sameImage =
+      ann.meta &&
+      ann.meta.dataset_id === targetDatasetId &&
+      ann.meta.split === targetSplit &&
+      ann.meta.filename === targetFilename;
+
+    if (sameImage) {
+      const editedInFlight = JSON.stringify(ann.boxes) !== sentSnapshot;
+      ann.meta.raw_label = resp.raw_label;
+      ann.meta.label_exists = true;
+      if (!editedInFlight) {
+        ann.boxes = cloneBoxes(resp.boxes);
+      }
+      ann.savedSnapshot = JSON.stringify(resp.boxes);
+      ann.dirty = JSON.stringify(ann.boxes) !== ann.savedSnapshot;
+
+      updateSaveButton();
+      renderSidebarPanels();
+      renderCanvas();
+    }
+
+    if (!silent) {
+      showToast(`Saved ${resp.box_count} ${resp.box_count === 1 ? "box" : "boxes"} to .txt`);
+    }
+    return true;
   } catch (err) {
     showToast(`Save failed: ${err.message}`);
+    return false;
   }
 }
 
@@ -1347,6 +1430,7 @@ els.canvas.addEventListener(
 
 /* ================= GLOBAL CONTROLS & SHORTCUTS ================= */
 els.datasetSelect.addEventListener("change", () => {
+  imageDelete.resetSelection();
   state.currentDatasetId = els.datasetSelect.value;
   state.gallery.split = "all";
   state.gallery.classId = null;
@@ -1377,7 +1461,6 @@ els.galleryShowBoxes.addEventListener("change", () => {
 els.refreshBtn.addEventListener("click", () => loadDatasets());
 
 els.loadMoreBtn.addEventListener("click", () => {
-  state.gallery.offset += state.gallery.limit;
   loadGallery(true);
 });
 
@@ -1399,7 +1482,13 @@ els.copyRawBtn.addEventListener("click", async () => {
 els.toolBtns.forEach((btn) => btn.addEventListener("click", () => setTool(btn.dataset.tool)));
 els.undoBtn.addEventListener("click", undo);
 els.redoBtn.addEventListener("click", redo);
-els.saveBtn.addEventListener("click", saveAnnotations);
+els.saveBtn.addEventListener("click", () => autoSave.saveNow());
+if (els.autosaveToggle) {
+  els.autosaveToggle.addEventListener("change", (e) => {
+    autoSave.setEnabled(e.target.checked);
+    showToast(e.target.checked ? "Auto-save enabled" : "Auto-save disabled");
+  });
+}
 
 els.toggleBoxesBtn.addEventListener("click", () => {
   state.annotator.showAllBoxes = !state.annotator.showAllBoxes;
@@ -1487,7 +1576,7 @@ window.addEventListener("resize", () => {
 });
 
 window.addEventListener("beforeunload", (e) => {
-  if (state.annotator.active && state.annotator.dirty) {
+  if (state.annotator.active && (state.annotator.dirty || autoSave.saving)) {
     e.preventDefault();
     e.returnValue = "";
   }
@@ -1502,7 +1591,7 @@ window.addEventListener("keydown", (e) => {
 
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
     e.preventDefault();
-    saveAnnotations();
+    autoSave.saveNow();
     return;
   }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
@@ -1586,5 +1675,44 @@ function escapeHtml(str) {
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&#39;");
 }
+
+const imageDelete = initImageDelete({
+  apiJson,
+  enc,
+  showToast,
+  getCurrentDatasetId: () => state.currentDatasetId,
+  getGalleryItems: () => state.gallery.items,
+  onGalleryMutated: () => loadDatasets(),
+  getAnnotatorState: () => state.annotator,
+  onAfterSingleDelete: async (deletedIndex) => {
+    autoSave.cancelPending();
+    state.annotator.dirty = false;
+    state.gallery.items.splice(deletedIndex, 1);
+    state.gallery.total = Math.max(0, state.gallery.total - 1);
+    if (state.gallery.total === 0) {
+      state.annotator.active = false;
+      els.annotatorView.classList.add("hidden");
+      els.galleryView.classList.remove("hidden");
+      await loadDatasets();
+      return;
+    }
+    const nextIndex = Math.min(deletedIndex, state.gallery.total - 1);
+    await openAnnotatorAt(nextIndex);
+  },
+});
+
+initAiLabeler({
+  apiJson,
+  showToast,
+  getDatasets: () => state.datasets,
+  getCurrentDatasetId: () => state.currentDatasetId,
+  onOpenDataset: async (datasetId) => {
+    if (state.annotator.active) {
+      await closeAnnotator();
+    }
+    state.currentDatasetId = datasetId;
+    await loadDatasets();
+  },
+});
 
 loadDatasets();

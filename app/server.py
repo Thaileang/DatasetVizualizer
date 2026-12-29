@@ -12,6 +12,8 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps
 from pydantic import BaseModel, Field
 
+from app.auto_label_routes import create_auto_label_router
+from app.delete_routes import create_delete_router
 from app.yolo import (
     DatasetInfo,
     SplitDirs,
@@ -83,6 +85,8 @@ def create_app(datasets_root: Path) -> FastAPI:
     """Create a FastAPI app bound to `datasets_root`."""
     resolved_root = datasets_root.resolve()
     app = FastAPI(title="Local YOLO Dataset Visualizer", version="0.1.0")
+    app.include_router(create_auto_label_router(resolved_root))
+    app.include_router(create_delete_router(resolved_root))
 
     if STATIC_DIR.is_dir():
         app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
